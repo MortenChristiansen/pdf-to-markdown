@@ -1,0 +1,12 @@
+# pdf2md configuration
+engine: marker
+use_llm: false
+split: true
+split_level: 2
+game_system: generic
+
+# Output options
+# output: ./output
+
+# Page range (optional)
+# pages: "1-50"
