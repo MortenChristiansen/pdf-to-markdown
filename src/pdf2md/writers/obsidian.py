@@ -8,10 +8,11 @@ from pathlib import Path
 from ..processors.structure import Section
 
 
-def _slugify(text: str) -> str:
+def _slugify(text: str, max_len: int = 80) -> str:
     """Convert title to filesystem-safe name."""
     s = re.sub(r"[^\w\s-]", "", text)
     s = re.sub(r"[\s]+", "-", s.strip())
+    s = s[:max_len].rstrip("-")
     return s or "untitled"
 
 
@@ -51,15 +52,34 @@ def _build_moc(source: str, sections: list[Section]) -> str:
 
 
 def _inject_wikilinks(content: str, known_titles: set[str]) -> str:
-    """Replace plain-text references to known section titles with [[wikilinks]]."""
-    for title in sorted(known_titles, key=len, reverse=True):
-        # Only link if not already inside a wikilink or heading
-        pattern = re.compile(
-            r"(?<!\[\[)(?<!#\s)" + re.escape(title) + r"(?!\]\])",
-            re.IGNORECASE,
-        )
-        content = pattern.sub(f"[[{_slugify(title)}|{title}]]", content, count=1)
-    return content
+    """Replace plain-text references to known section titles with [[wikilinks]].
+
+    Processes line-by-line, skipping heading lines entirely.
+    """
+    sorted_titles = sorted(known_titles, key=len, reverse=True)
+    lines = content.split("\n")
+    linked: set[str] = set()
+
+    for i, line in enumerate(lines):
+        # Skip heading lines
+        if re.match(r"^#{1,6}\s", line):
+            continue
+
+        for title in sorted_titles:
+            if title in linked:
+                continue
+            pattern = re.compile(
+                r"(?<!\[\[)\b" + re.escape(title) + r"\b(?!\]\])",
+                re.IGNORECASE,
+            )
+            new_line, n = pattern.subn(f"[[{_slugify(title)}|{title}]]", line, count=1)
+            if n:
+                line = new_line
+                linked.add(title)
+
+        lines[i] = line
+
+    return "\n".join(lines)
 
 
 def write_obsidian(

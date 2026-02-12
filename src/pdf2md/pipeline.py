@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import typer
+
 from .config import Config, Engine
 from .extractors.base import ExtractionResult
 from .extractors.marker_extractor import MarkerExtractor
@@ -39,11 +41,25 @@ def run_convert(pdf_path: Path, config: Config) -> list[Path]:
     if config.pages:
         pages = parse_page_range(config.pages, info.page_count)
 
-    # 3. Extract
+    # 3. Extract (batched if batch_size > 0)
     extractor = _get_extractor(config.engine)
-    result: ExtractionResult = extractor.extract(
-        pdf_path, pages=pages, use_llm=config.use_llm
-    )
+    all_pages = pages if pages is not None else list(range(info.page_count))
+
+    if config.batch_size > 0:
+        chunks = [
+            all_pages[i : i + config.batch_size]
+            for i in range(0, len(all_pages), config.batch_size)
+        ]
+        parts: list[str] = []
+        for idx, chunk in enumerate(chunks, 1):
+            typer.echo(f"  Batch {idx}/{len(chunks)} (pages {chunk[0]+1}-{chunk[-1]+1})...")
+            part = extractor.extract(pdf_path, pages=chunk, use_llm=config.use_llm)
+            parts.append(part.markdown)
+        result = ExtractionResult(markdown="\n\n".join(parts))
+    else:
+        result = extractor.extract(
+            pdf_path, pages=pages, use_llm=config.use_llm
+        )
 
     # 4. Process
     md = result.markdown

@@ -22,6 +22,7 @@ class Config(BaseModel):
     split_level: int = 2
     pages: str | None = None
     output: Path | None = None
+    batch_size: int = 0  # pages per batch; 0 = all at once
     game_system: str = "generic"
     header_patterns: list[str] = []
 

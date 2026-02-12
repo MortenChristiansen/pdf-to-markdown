@@ -23,6 +23,7 @@ def convert(
     pages: Annotated[Optional[str], typer.Option(help="Page range: '1-50' or '1,5,10-20'")] = None,
     config_file: Annotated[Optional[Path], typer.Option("-c", "--config", help="YAML config file")] = None,
     game_system: Annotated[Optional[str], typer.Option(help="TTRPG system hint")] = None,
+    batch_size: Annotated[Optional[int], typer.Option(help="Pages per batch (0=all at once, reduces memory)")] = None,
 ):
     """Convert a PDF to Obsidian-ready Markdown."""
     if not input_pdf.exists():
@@ -38,6 +39,7 @@ def convert(
         pages=pages,
         output=output,
         game_system=game_system,
+        batch_size=batch_size,
     )
 
     from .pipeline import run_convert

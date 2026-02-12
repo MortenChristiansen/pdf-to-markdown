@@ -1,8 +1,96 @@
-"""Markdown cleanup: header/footer stripping, paragraph joining."""
+"""Markdown cleanup: header/footer stripping, paragraph joining, artifact removal."""
 
 from __future__ import annotations
 
 import re
+
+
+def strip_images(markdown: str) -> str:
+    """Remove entire image reference lines."""
+    return re.sub(r"^!\[.*?\]\(.*?\)\s*$", "", markdown, flags=re.MULTILINE)
+
+
+def strip_heading_formatting(markdown: str) -> str:
+    """Remove bold/italic wrapping from heading text.
+
+    `### *Foo*` → `### Foo`, `### **Foo**` → `### Foo`, etc.
+    Only strips when the entire heading text is wrapped.
+    """
+    return re.sub(
+        r"^(#{1,6}\s+)\*{1,3}(.+?)\*{1,3}\s*$",
+        r"\1\2",
+        markdown,
+        flags=re.MULTILINE,
+    )
+
+
+def strip_page_numbers(markdown: str) -> str:
+    """Remove italic-wrapped bare page numbers like *24*."""
+    return re.sub(r"^\*\d+\*\s*$", "", markdown, flags=re.MULTILINE)
+
+
+def strip_chapter_headings(markdown: str) -> str:
+    """Remove standalone chapter title headings and 'Table of' fragments."""
+    # Chapter One, Chapter Two, ... Chapter 10, etc.
+    md = re.sub(
+        r"^#{1,6}\s+Chapter\s+(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|\d+)\s*$",
+        "",
+        markdown,
+        flags=re.MULTILINE | re.IGNORECASE,
+    )
+    # "Table of" (orphaned from "Table of Contents" split across pages)
+    md = re.sub(r"^#{1,6}\s+Table of\s*$", "", md, flags=re.MULTILINE)
+    return md
+
+
+def strip_stray_blockquotes(markdown: str) -> str:
+    """Remove blockquote lines that are artifacts rather than intentional quotes.
+
+    Handles:
+    - `> ` lines continuing a hyphenated word from previous line (dehyphenate+join)
+    - Lines starting with `> ` whose unquoted text also appears within ±5 lines
+    - Orphan nested `> > ` lines
+    """
+    lines = markdown.split("\n")
+    to_remove: set[int] = set()
+
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+
+        # Orphan nested blockquotes
+        if stripped.startswith("> > "):
+            to_remove.add(i)
+            continue
+
+        if stripped.startswith("> ") and not stripped.startswith("> > "):
+            unquoted = stripped[2:].strip()
+            if not unquoted:
+                continue
+
+            # Blockquote continuing a hyphenated word — dehyphenate and join
+            # Look back past blank lines to find the hyphenated source
+            for back in range(i - 1, max(-1, i - 4), -1):
+                if back < 0:
+                    break
+                prev = lines[back].rstrip()
+                if not prev:
+                    continue
+                if prev.endswith("-"):
+                    lines[back] = prev[:-1] + unquoted
+                    to_remove.add(i)
+                    break
+                break  # non-empty, non-hyphenated — stop looking
+            if i in to_remove:
+                continue
+
+            # Duplicated content nearby
+            window = lines[max(0, i - 5): i] + lines[i + 1: i + 6]
+            for neighbor in window:
+                if unquoted in neighbor.strip():
+                    to_remove.add(i)
+                    break
+
+    return "\n".join(line for i, line in enumerate(lines) if i not in to_remove)
 
 
 def strip_headers_footers(markdown: str, patterns: list[str] | None = None) -> str:
@@ -64,7 +152,11 @@ def join_broken_paragraphs(markdown: str) -> str:
             and not is_structural.match(lines[i + 1])
         ):
             i += 1
-            line = line.rstrip() + " " + lines[i].lstrip()
+            # Dehyphenate: "villag-" + "ers" → "villagers"
+            if line.rstrip().endswith("-"):
+                line = line.rstrip()[:-1] + lines[i].lstrip()
+            else:
+                line = line.rstrip() + " " + lines[i].lstrip()
 
         out.append(line)
         i += 1
@@ -79,7 +171,12 @@ def collapse_blank_lines(markdown: str) -> str:
 
 def clean(markdown: str, header_patterns: list[str] | None = None) -> str:
     """Run all cleanup passes."""
-    md = strip_headers_footers(markdown, header_patterns)
+    md = strip_images(markdown)
+    md = strip_heading_formatting(md)
+    md = strip_chapter_headings(md)
+    md = strip_page_numbers(md)
+    md = strip_headers_footers(md, header_patterns)
     md = join_broken_paragraphs(md)
     md = collapse_blank_lines(md)
+    md = strip_stray_blockquotes(md)
     return md
