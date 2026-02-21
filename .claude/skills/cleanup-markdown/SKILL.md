@@ -1,36 +1,29 @@
-# Skill: cleanup-md
+---
+name: cleanup-md
+description: "Clean up OCR/parsing artifacts in markdown files from PDF conversion. Invoke with /cleanup-md <pdf-name-or-output-dir>. Argument can be a PDF filename, stem, or output directory path."
+user_invocable: true
+argument: "<pdf-name-or-output-dir>"
+---
 
-## Description
-Clean up OCR/parsing artifacts in markdown files generated from PDF conversion.
+# Cleanup Markdown
 
-## Usage
+Clean up markdown files produced by the PDF-to-markdown conversion pipeline. Files contain OCR and layout-parsing artifacts that need fixing.
+
+### Step 1: Run the batching script
+
+Run via Bash:
 ```
-/cleanup-md <pdf-name-or-output-dir>
+.venv/bin/python .claude/skills/cleanup-markdown/batch_md_files.py "<argument>"
 ```
-The argument can be a PDF filename (e.g. `[AM5e]Covenants.pdf`), a stem (e.g. `[AM5e]Covenants`), or a path to an output directory.
 
-## Instructions
+This resolves the output directory, collects `*.md` files (excluding `_MOC.md`), and outputs JSON:
+```json
+{"dir": "/abs/path", "total_files": 73, "batches": [["file1.md", ...], ...]}
+```
 
-You are cleaning up markdown files produced by a PDF-to-markdown conversion pipeline. The files contain OCR and layout-parsing artifacts that need fixing.
+If the script exits non-zero, report its stderr and stop.
 
-### Step 1: Resolve the output directory
-
-Find the output directory:
-- If the argument is a directory path that exists, use it directly
-- Otherwise look in `output/` for a folder matching the argument (strip `.pdf` if present)
-- If no match, report the error and stop
-
-### Step 2: List and batch the files
-
-1. Glob for `*.md` files in the output directory
-2. **Exclude** `_MOC.md` — it is an index file and must not be modified
-3. Read each file to get its byte size (use `wc -c` via Bash on all files at once)
-4. Sort files by size descending
-5. Create batches with a **soft cap of 40 KB total content per batch** (i.e. keep adding files until the next file would push the batch over 40 KB, then start a new batch). A single file that exceeds 40 KB gets its own batch.
-
-This keeps each sub-agent's context small even for the worst-case 800-file scenario.
-
-### Step 3: Spawn sub-agents
+### Step 2: Spawn sub-agents
 
 For each batch, launch a **Task** sub-agent with:
 - `subagent_type`: `"general-purpose"`
@@ -43,7 +36,7 @@ Launch **all** batches in a single message so they run in parallel. Do NOT wait 
 
 Tell each agent: "Do NOT send a summary back. Just fix the files silently. Reply with only the word DONE when finished."
 
-### Step 4: Report
+### Step 3: Report
 
 After all agents finish, report:
 - Total files processed
